@@ -86,9 +86,15 @@ async function handleRequest(request, env) {
   if (path === '/api/prices' && method === 'GET') {
     let data = await getPrices(env.DB);
     // Table empty (first deploy / credentials just added) — populate inline, throttled
-    if (Object.keys(data.prices).length === 0 && await canAttemptSync(env.DB)) {
-      try { await syncPrices(env); data = await getPrices(env.DB); }
-      catch (err) { console.error('Initial price sync failed:', err.message); }
+    if (Object.keys(data.prices).length === 0 && await canAttemptSync(env.DB, 5)) {
+      try {
+        const r = await syncPrices(env);
+        await db.addCronRun(env.DB, 'sync-prices', 'success', `${r.count} prices synced (${r.from} → ${r.to}) [on demand]`);
+        data = await getPrices(env.DB);
+      } catch (err) {
+        console.error('On-demand price sync failed:', err.message);
+        await db.addCronRun(env.DB, 'sync-prices', 'error', `[on demand] ${err.message}`);
+      }
     }
     return json(data, 200, { 'Cache-Control': 'public, max-age=300' });
   }

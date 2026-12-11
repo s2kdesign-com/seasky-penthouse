@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.8.2",
+    "date": "2026-12-11",
+    "changes": [
+      "Price sync errors are now recorded in the Cron Jobs history"
+    ]
+  },
+  {
     "version": "1.8.1",
     "date": "2026-12-11",
     "changes": [

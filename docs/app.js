@@ -59,6 +59,13 @@ const TRANSLATIONS = {
     'modal.checkIn':         'Check-in',
     'modal.checkOut':        'Check-out',
     'modal.nights':          'Nights',
+    'price.perNight':        'per night',
+    'price.total':           'Estimated total',
+    'price.fromSite':        'Prices from the official website',
+    'price.partial':         'Price not available for some nights',
+    'inquiry.overlap':       'Some selected nights are already booked',
+    'inquiry.pickCheckout':  'Now click your check-out date',
+    'calendar.loadError':    'Calendar could not be loaded. Please check your connection and refresh.',
     'modal.notes':           'Notes',
     'modal.save':            'Save changes',
     'modal.saving':          'Saving…',
@@ -69,6 +76,9 @@ const TRANSLATIONS = {
     'push.disabled':         'Disabled',
     'push.permDenied':       'Permission denied',
     'cal.locale':            'en',
+    'cal.today':             'today',
+    'cal.month':             'month',
+    'cal.year':              'year',
     'legend.past':           'Past',
     'legend.today':          'Today',
     'legend.booked':         'Booked',
@@ -272,6 +282,13 @@ const TRANSLATIONS = {
     'modal.checkIn':         'Настаняване',
     'modal.checkOut':        'Напускане',
     'modal.nights':          'Нощувки',
+    'price.perNight':        'на нощувка',
+    'price.total':           'Ориентировъчна обща цена',
+    'price.fromSite':        'Цени от официалния сайт',
+    'price.partial':         'Няма цена за някои от нощувките',
+    'inquiry.overlap':       'Някои от избраните нощувки вече са заети',
+    'inquiry.pickCheckout':  'Сега изберете дата на напускане',
+    'calendar.loadError':    'Календарът не можа да се зареди. Проверете връзката си и опреснете страницата.',
     'modal.notes':           'Бележки',
     'modal.save':            'Запази промените',
     'modal.saving':          'Запазване…',
@@ -282,6 +299,9 @@ const TRANSLATIONS = {
     'push.disabled':         'Деактивирано',
     'push.permDenied':       'Разрешението е отказано',
     'cal.locale':            'bg',
+    'cal.today':             'днес',
+    'cal.month':             'месец',
+    'cal.year':              'година',
     'legend.past':           'Минали',
     'legend.today':          'Днес',
     'nav.links':             'Връзки',
@@ -467,8 +487,14 @@ function setLang(lang, { updateUrl = true } = {}) {
   // Update calendar locale if initialised
   if (calendar) {
     calendar.setOption('locale', t('cal.locale'));
+    calendar.setOption('buttonText', calButtonText());
+    // FullCalendar doesn't re-label the "today" button on a live option change
+    const todayBtn = document.querySelector('.fc-today-button');
+    if (todayBtn) todayBtn.textContent = t('cal.today');
+    setTimeout(refreshCellStyles, 50);   // re-apply day styles + localized prices
   }
   // Re-render dynamic content
+  if (document.getElementById('legend')) renderLegend();
   renderAuth(currentUser);
   const statsRow = document.getElementById('stats-row');
   if (statsRow && statsRow.children.length) {
@@ -499,9 +525,16 @@ async function loadWasm() {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+// FullCalendar's global bundle ships English labels only — supply our own
+function calButtonText() {
+  return { today: t('cal.today'), month: t('cal.month'), year: t('cal.year') };
+}
+
+function uiLocale() { return currentLang === 'bg' ? 'bg-BG' : 'en-GB'; }
+
 function fmtDate(iso) {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString(undefined, {
+  return new Date(iso).toLocaleString(uiLocale(), {
     year: 'numeric', month: 'short', day: 'numeric',
     hour: '2-digit', minute: '2-digit',
     timeZone: getUserTZ(),
@@ -510,21 +543,84 @@ function fmtDate(iso) {
 
 function fmtDateShort(iso) {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString(undefined, {
+  return new Date(iso).toLocaleDateString(uiLocale(), {
     year: 'numeric', month: 'short', day: 'numeric',
     timeZone: getUserTZ(),
   });
 }
 
+// Nights = difference between the calendar dates of check-in and check-out.
+// (Comparing full timestamps undercounts: 15:00 → 11:00 is < 24h per night.)
+function dateOnlyMs(str) {
+  return Date.parse(String(str).slice(0, 10) + 'T00:00:00Z');
+}
+
 function nightCount(start, end) {
   if (!start || !end) return null;
-  const ms = BigInt(new Date(end)) - BigInt(new Date(start));
-  if (ms <= 0n) return null;
+  const s = dateOnlyMs(start), e = dateOnlyMs(end);
+  if (!isFinite(s) || !isFinite(e) || e <= s) return null;
   // Use WASM if loaded, otherwise pure JS
   const nights = wasmExports
-    ? wasmExports.nightCount(BigInt(new Date(start)), BigInt(new Date(end)))
-    : Number(ms / 86400000n);
+    ? wasmExports.nightCount(BigInt(s), BigInt(e))
+    : Math.round((e - s) / 86400000);
   return nights > 0 ? nights : null;
+}
+
+// YYYY-MM-DD shifted by n days (UTC-safe, no local-timezone drift)
+function addDays(dateStr, n) {
+  const d = new Date(dateOnlyMs(dateStr));
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// Today's date (YYYY-MM-DD) in the user's chosen timezone
+function todayStr() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: getUserTZ(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+}
+
+// ─── Nightly prices ──────────────────────────────────────────────────────────
+
+let priceData = { currency: 'EUR', lastSync: null, prices: {} };
+
+function fmtPrice(amount, { compact = false } = {}) {
+  if (amount == null || !isFinite(amount)) return '';
+  try {
+    return new Intl.NumberFormat(uiLocale(), {
+      style: 'currency', currency: priceData.currency || 'EUR',
+      maximumFractionDigits: compact || Number.isInteger(amount) ? 0 : 2,
+    }).format(amount);
+  } catch {
+    return `${amount} ${priceData.currency || ''}`.trim();
+  }
+}
+
+// Sum of nightly prices for nights [checkIn, checkOut)
+function stayPrice(checkIn, checkOut) {
+  let total = 0, missing = 0, nights = 0;
+  for (let d = checkIn.slice(0, 10); d < checkOut.slice(0, 10); d = addDays(d, 1)) {
+    nights++;
+    const p = priceData.prices?.[d];
+    if (p == null) missing++; else total += p;
+    if (nights > 366) break;
+  }
+  return { total, missing, nights };
+}
+
+// Nights (YYYY-MM-DD) in [checkIn, checkOut) that are already booked
+function bookedNightsIn(checkIn, checkOut) {
+  if (!calendar) return [];
+  const map = buildBookingMap(calendar.getEvents());
+  const hits = [];
+  for (let d = checkIn.slice(0, 10); d < checkOut.slice(0, 10); d = addDays(d, 1)) {
+    if ((map.get(d) || []).some(b => !b.isCheckOut)) hits.push(d);
+    if (hits.length > 366) break;
+  }
+  return hits;
 }
 
 function escHtml(str) {
@@ -803,8 +899,8 @@ function refreshCellStyles() {
   const events = calendar.getEvents();
   const bookingMap = buildBookingMap(events);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayDate = new Date(todayStr + 'T00:00:00Z');
+  const today = todayStr();
+  const todayDate = new Date(today + 'T00:00:00Z');
 
   const cells = document.querySelectorAll('.fc-daygrid-day');
   const statusClasses = ['day-past', 'day-today', 'day-booked', 'day-checkin', 'day-checkout', 'day-transition', 'day-available'];
@@ -821,7 +917,7 @@ function refreshCellStyles() {
 
     if (cellDate < todayDate) {
       cell.classList.add('day-past');
-    } else if (dateStr === todayStr) {
+    } else if (dateStr === today) {
       cell.classList.add('day-today');
     } else if (bookings && bookings.length > 0) {
       // Check if this day has both a check-in and check-out from different bookings
@@ -846,6 +942,23 @@ function refreshCellStyles() {
       cell.style.setProperty('--booking-color', mainColor);
     } else {
       cell.classList.add('day-available');
+    }
+
+    // Nightly price — shown for today/future dates whose night is still free
+    // (a check-out day's night is free, a check-in day's night is not).
+    const nightBooked = (bookings || []).some(b => !b.isCheckOut);
+    const price = priceData.prices?.[dateStr];
+    let badge = cell.querySelector('.day-price');
+    if (cellDate >= todayDate && !nightBooked && price != null) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'day-price';
+        (cell.querySelector('.fc-daygrid-day-top') || cell.querySelector('.fc-daygrid-day-frame') || cell).appendChild(badge);
+      }
+      badge.textContent = fmtPrice(price, { compact: true });
+      badge.title = `${fmtPrice(price)} ${t('price.perNight')}`;
+    } else if (badge) {
+      badge.remove();
     }
   }
 }
@@ -970,17 +1083,20 @@ function renderStats(statusData, events) {
 }
 
 async function loadAll() {
-  const [events, status] = await Promise.all([
+  const [events, status, prices] = await Promise.all([
     apiGet('/api/events'),
     apiGet('/api/status'),
+    apiGet('/api/prices').catch(() => null),
   ]);
+  if (prices && prices.prices) priceData = prices;
 
   document.getElementById('last-sync-label').textContent =
     status.lastSync ? `${t('stats.lastSync')} ${fmtDate(status.lastSync)}` : `${t('stats.lastSync')} —`;
 
-  renderStats(status, events);
+  renderStats(status, events || []);
+  if (!calendar) return;
   calendar.removeAllEvents();
-  calendar.addEventSource(events);
+  calendar.addEventSource(events || []);
   setTimeout(refreshCellStyles, 80);
 }
 
@@ -989,8 +1105,11 @@ document.getElementById('sync-btn').addEventListener('click', async () => {
   btn.classList.add('loading');
   btn.textContent = '⏳ Syncing…';
   try {
-    await fetch('/api/sync', { method: 'POST' });
+    const r = await fetch('/api/sync', { method: 'POST' });
+    if (!r.ok) throw new Error(`Sync failed (${r.status})`);
     await loadAll();
+  } catch (err) {
+    console.error(err);
   } finally {
     btn.classList.remove('loading');
     btn.innerHTML = '&#8635; Sync now';
@@ -1080,13 +1199,36 @@ function initSubscribeModal() {
 
 // ─── Inquiry modal (date selection) ──────────────────────────────────────────
 
+function renderInquiryPrice(checkIn, checkOut) {
+  const el = document.getElementById('inquiry-price');
+  if (!el) return;
+  let html = '';
+  if (Object.keys(priceData.prices || {}).length) {
+    const { total, missing, nights } = stayPrice(checkIn, checkOut);
+    if (nights > 0 && missing < nights) {
+      const avg = total / (nights - missing);
+      html += `<div class="inquiry-price-row">
+          <span>${escHtml(t('price.total'))}</span>
+          <strong>${escHtml(fmtPrice(total))}</strong>
+        </div>
+        <div class="inquiry-price-sub">≈ ${escHtml(fmtPrice(Math.round(avg)))} ${escHtml(t('price.perNight'))} · ${escHtml(t('price.fromSite'))}</div>`;
+      if (missing) html += `<div class="inquiry-price-sub warn">${escHtml(t('price.partial'))}</div>`;
+    }
+  }
+  if (bookedNightsIn(checkIn, checkOut).length) {
+    html += `<div class="inquiry-price-sub err">⚠ ${escHtml(t('inquiry.overlap'))}</div>`;
+  }
+  el.innerHTML = html;
+  el.style.display = html ? '' : 'none';
+}
+
 function openInquiryModal(startStr, endStr) {
   const nights = nightCount(startStr, endStr);
   const isLoggedIn = !!currentUser;
   // Format dates for input[type=date] (YYYY-MM-DD)
   const startDate = startStr.slice(0, 10);
   const endDate = endStr.slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayStr();
 
   const googleBtnSvg = `<svg width="16" height="16" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
 
@@ -1105,6 +1247,7 @@ function openInquiryModal(startStr, endStr) {
         </div>
         <div class="inquiry-nights" id="inquiry-nights">${nights || 0} ${t('modal.nights')}</div>
       </div>
+      <div class="inquiry-price" id="inquiry-price"></div>
       <form id="inquiry-form" class="inquiry-form">
         <input type="hidden" name="check_in" value="${startDate}" />
         <input type="hidden" name="check_out" value="${endDate}" />
@@ -1197,18 +1340,18 @@ function openInquiryModal(startStr, endStr) {
     // Ensure check-out is after check-in
     coInput.min = ci;
     if (co <= ci) {
-      const next = new Date(ci);
-      next.setDate(next.getDate() + 1);
-      coInput.value = next.toISOString().slice(0, 10);
+      coInput.value = addDays(ci, 1);
     }
     const n = nightCount(ciInput.value, coInput.value);
     nightsEl.textContent = `${n || 0} ${t('modal.nights')}`;
+    renderInquiryPrice(ciInput.value, coInput.value);
     // Update hidden form fields
     document.querySelector('#inquiry-form input[name="check_in"]').value = ciInput.value;
     document.querySelector('#inquiry-form input[name="check_out"]').value = coInput.value;
   }
   ciInput.addEventListener('change', updateInquiryDates);
   coInput.addEventListener('change', updateInquiryDates);
+  renderInquiryPrice(startDate, endDate);
 
   document.getElementById('modal').classList.remove('hidden');
 }
@@ -2203,6 +2346,7 @@ async function initTimezone() {
     // Update calendar timezone
     if (calendar) {
       calendar.setOption('timeZone', getUserTZ());
+      setTimeout(refreshCellStyles, 50);
     }
   });
 }
@@ -2220,18 +2364,24 @@ async function initPush() {
     return;
   }
 
-  // Register service worker
-  const reg = await navigator.serviceWorker.register('./sw.js');
-
-  // Check current subscription state
-  const existing = await reg.pushManager.getSubscription();
+  // Register service worker (can be rejected by privacy modes / in-app browsers)
+  let reg, existing;
+  try {
+    reg = await navigator.serviceWorker.register('./sw.js');
+    existing = await reg.pushManager.getSubscription();
+  } catch (err) {
+    console.warn('[Push] unavailable:', err.message);
+    statusEl.textContent = t('push.notSupported');
+    toggle.disabled = true;
+    return;
+  }
   toggle.checked = !!existing;
   if (existing) { statusEl.textContent = t('push.enabled'); statusEl.className = 'push-status ok'; }
 
   toggle.addEventListener('change', async () => {
     statusEl.textContent = '…';
     statusEl.className = 'push-status';
-
+    try {
     if (toggle.checked) {
       // Request permission
       const perm = await Notification.requestPermission();
@@ -2264,6 +2414,12 @@ async function initPush() {
         await sub.unsubscribe();
       }
       statusEl.textContent = t('push.disabled'); statusEl.className = 'push-status';
+    }
+    } catch (err) {
+      console.error('[Push]', err);
+      toggle.checked = !!(await reg.pushManager.getSubscription().catch(() => null));
+      statusEl.textContent = err.message || 'Error';
+      statusEl.className = 'push-status err';
     }
   });
 }
@@ -2298,6 +2454,7 @@ async function apiGet(path) {
     const map = {
       '/api/events':  './data/events.json',
       '/api/status':  './data/status.json',
+      '/api/prices':  './data/prices.json',
       '/api/feeds':   './data/feeds.json',
       '/api/config':  './data/config.json',
       '/api/changelog': './CHANGELOG.json',
@@ -2364,9 +2521,15 @@ async function init() {
   await applyDynamicLinks();
 
   const calEl = document.getElementById('calendar');
-  calendar = new FullCalendar.Calendar(calEl, {
+  if (typeof FullCalendar === 'undefined') {
+    // CDN blocked or offline — keep the rest of the app usable
+    calEl.innerHTML = `<p class="calendar-load-error">${escHtml(t('calendar.loadError'))}</p>`;
+    console.warn('[Calendar] FullCalendar library failed to load');
+  }
+  if (typeof FullCalendar !== 'undefined') calendar = new FullCalendar.Calendar(calEl, {
     initialView: 'dayGridMonth',
     locale: t('cal.locale'),
+    buttonText: calButtonText(),
     timeZone: getUserTZ(),
     headerToolbar: {
       left: 'prev,next today',
@@ -2376,27 +2539,33 @@ async function init() {
     height: 'auto',
     selectable: true,
     selectAllow(selectInfo) {
-      return selectInfo.start >= new Date(new Date().setHours(0,0,0,0));
+      return selectInfo.startStr.slice(0, 10) >= todayStr();
     },
     selectMirror: true,
     select(info) {
+      // A plain click also fires `select` for a 1-day range — leave that to
+      // dateClick's two-click (check-in → check-out) flow. Only drags open here.
+      if (nightCount(info.startStr, info.endStr) <= 1) { calendar.unselect(); return; }
+      document.querySelectorAll('.fc-day-pending-checkin').forEach(el => el.classList.remove('fc-day-pending-checkin'));
+      _pendingCheckIn = null;
       openInquiryModal(info.startStr, info.endStr);
       calendar.unselect();
     },
     dateClick(info) {
-      // Only for future dates
-      if (info.date < new Date(new Date().setHours(0,0,0,0))) return;
+      // Only for today / future dates
+      if (info.dateStr.slice(0, 10) < todayStr()) return;
       if (!_pendingCheckIn) {
         // First click = check-in date
         _pendingCheckIn = info.dateStr;
         // Highlight the selected day
         info.dayEl.classList.add('fc-day-pending-checkin');
+        info.dayEl.setAttribute('title', t('inquiry.pickCheckout'));
       } else {
         // Second click = check-out date
         const start = _pendingCheckIn;
         const end = info.dateStr;
         // Clear pending state
-        document.querySelectorAll('.fc-day-pending-checkin').forEach(el => el.classList.remove('fc-day-pending-checkin'));
+        document.querySelectorAll('.fc-day-pending-checkin').forEach(el => { el.classList.remove('fc-day-pending-checkin'); el.removeAttribute('title'); });
         _pendingCheckIn = null;
         // Ensure start < end, swap if needed
         if (start < end) {
@@ -2405,9 +2574,7 @@ async function init() {
           openInquiryModal(end, start);
         } else {
           // Same day = 1 night
-          const next = new Date(start);
-          next.setDate(next.getDate() + 1);
-          openInquiryModal(start, next.toISOString().slice(0, 10));
+          openInquiryModal(start, addDays(start, 1));
         }
       }
     },
@@ -2435,7 +2602,7 @@ async function init() {
       };
     },
   });
-  calendar.render();
+  if (calendar) calendar.render();
 
   applyTranslations();
   updateNavHrefs();

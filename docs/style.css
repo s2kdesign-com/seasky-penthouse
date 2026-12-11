@@ -438,6 +438,33 @@ h1, h2, h3 {
   color: var(--text-muted) !important;
 }
 
+/* ─── Nightly price badge (free nights) ────────────────────────────── */
+.fc .fc-daygrid-day-top { position: relative; }
+.fc .day-price {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--accent);
+  background: rgba(252, 202, 65, 0.10);
+  border: 1px solid rgba(252, 202, 65, 0.25);
+  pointer-events: none;
+  white-space: nowrap;
+}
+[data-theme="light"] .fc .day-price {
+  background: rgba(221, 133, 2, 0.08);
+  border-color: rgba(221, 133, 2, 0.30);
+}
+.fc .day-today .day-price { top: 7px; }
+/* Year view cells are too small for prices */
+.fc .fc-multimonth .day-price { display: none; }
+.calendar-load-error { padding: 24px; text-align: center; color: var(--text-muted); }
+
 /* ─── Booking Event Pills ──────────────────────────────────────────── */
 .booking-pill {
   display: flex;
@@ -613,14 +640,20 @@ h1, h2, h3 {
 /* ─── Inquiry modal ──────────────────────────────────────────────────────────── */
 .inquiry-modal { text-align: center; }
 .inquiry-title { font-size: 1.3rem; margin-bottom: 16px; color: var(--accent); }
-.inquiry-dates { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 20px; }
-.inquiry-date-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 16px; text-align: center; }
+.inquiry-dates { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+.inquiry-date-box { flex: 1 1 140px; min-width: 0; max-width: 190px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; text-align: center; }
 .inquiry-date-label { display: block; font-size: 0.7rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.05em; }
 .inquiry-date-value { display: block; font-size: 1rem; font-weight: 600; margin-top: 4px; }
-.inquiry-date-input { display: block; width: 100%; margin-top: 4px; padding: 4px 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font-size: 0.95rem; font-weight: 600; text-align: center; font-family: inherit; cursor: pointer; }
+.inquiry-date-input { display: block; width: 100%; box-sizing: border-box; min-width: 0; margin-top: 4px; padding: 4px 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font-size: 0.95rem; font-weight: 600; text-align: center; font-family: inherit; cursor: pointer; }
 .inquiry-date-input::-webkit-calendar-picker-indicator { filter: invert(0.8); cursor: pointer; }
 .inquiry-arrow { font-size: 1.2rem; color: var(--text-muted); }
 .inquiry-nights { background: var(--accent); color: #000; border-radius: 20px; padding: 4px 12px; font-size: 0.85rem; font-weight: 600; }
+.inquiry-price { margin: -6px 0 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); }
+.inquiry-price-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 0.9rem; color: var(--text); }
+.inquiry-price-row strong { font-size: 1.15rem; color: var(--accent); }
+.inquiry-price-sub { margin-top: 4px; font-size: 0.75rem; color: var(--text-muted); }
+.inquiry-price-sub.warn { color: #e0a030; }
+.inquiry-price-sub.err { color: #e5534b; font-weight: 500; }
 .inquiry-form { text-align: left; margin-top: 16px; }
 .inquiry-field { margin-bottom: 12px; }
 .inquiry-field label { display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -1437,6 +1470,11 @@ h1, h2, h3 {
   .role-badge { display: none; }
   .btn-sync { padding: 5px 10px; font-size: 0.78rem; }
   .sync-label { display: none; }
+  /* Stack price under the day number on narrow cells */
+  .fc .fc-daygrid-day-top { flex-direction: column; align-items: flex-end; }
+  .inquiry-date-box { padding: 8px 6px; }
+  .inquiry-date-input { font-size: 0.8rem; padding: 4px 2px; }
+  .fc .day-price { position: static; order: 2; margin: 0 2px 2px; font-size: 0.56rem; padding: 2px 3px; border-radius: 4px; }
 
   /* Sidebar: hidden by default, slides in as overlay */
   .layout { position: relative; overflow: visible; }
@@ -1497,7 +1535,7 @@ h1, h2, h3 {
 
   /* Inquiry modal mobile */
   .inquiry-dates { flex-wrap: wrap; }
-  .inquiry-date-box { flex: 1; min-width: 100px; }
+  .inquiry-date-box { flex: 1 1 calc(50% - 24px); min-width: 0; max-width: none; }
 
   /* Settings */
   .settings-row { flex-direction: column; align-items: flex-start; gap: 14px; }

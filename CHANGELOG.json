@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.8.0",
+    "date": "2026-12-11",
+    "changes": [
+      "Nightly prices on the dashboard calendar, synced hourly from the official website",
+      "Booking inquiry shows an estimated total and warns about already-booked nights",
+      "Fixed night counts, click-to-book flow, BG calendar labels and mobile layout bugs"
+    ]
+  },
+  {
     "version": "1.7.1",
     "date": "2026-04-10",
     "changes": [

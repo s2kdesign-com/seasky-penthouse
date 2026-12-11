@@ -14,6 +14,8 @@ const cron = require('node-cron');
 const { syncAllFeeds, getEvents, getStatus, getFeeds, setFeeds } = require('./calendarService');
 const crypto = require('crypto');
 const db = require('./db');
+const priceService = require('./priceService');
+const priceSourceUrl = () => db.getConfig('PRICE_SOURCE_URL') || db.getConfig('LINK_OFFICIAL') || undefined;
 
 const app = express();
 
@@ -115,6 +117,7 @@ app.get('/api/version', (_req, res) => {
 // Calendar data — always public
 app.get('/api/events', (_req, res) => res.json(getEvents()));
 app.get('/api/status', (_req, res) => res.json(getStatus()));
+app.get('/api/prices', (_req, res) => res.json(priceService.getPrices()));
 app.get('/api/feeds',  (_req, res) => res.json(getFeeds().map(({ id, name, color }) => ({ id, name, color }))));
 
 // ICS calendar feed export
@@ -377,7 +380,14 @@ app.get('/:lang(en|bg)/:page?', (req, res) => {
 
 const cronJobs = [
   { id: 'sync-feeds', name: 'Sync iCal Feeds', schedule: '0 * * * *', description: 'Fetches latest bookings from Airbnb, Booking.com, and official website' },
+  { id: 'sync-prices', name: 'Sync Nightly Prices', schedule: '0 * * * *', description: 'Reads nightly prices from the official website availability calendar' },
 ];
+
+async function runPriceSync() {
+  const r = await priceService.syncPrices(priceSourceUrl());
+  recordCronRun('sync-prices', 'success', `${r.count} prices synced (${r.from} → ${r.to})`);
+  return r;
+}
 const cronHistory = [];   // in-memory run history (last 50)
 
 function recordCronRun(jobId, status, details) {
@@ -393,20 +403,29 @@ cron.schedule('0 * * * *', async () => {
   } catch (err) {
     recordCronRun('sync-feeds', 'error', err.message);
   }
+  try { await runPriceSync(); } catch (err) { recordCronRun('sync-prices', 'error', err.message); }
 });
 
 app.get('/api/admin/cron-jobs', requireAdmin, (_req, res) => {
   const status = getStatus();
-  const jobs = cronJobs.map(job => ({
-    ...job,
-    lastRun: status.lastSync,
-    feedStatus: status.feeds,
-  }));
+  const jobs = cronJobs.map(job => job.id === 'sync-prices'
+    ? { ...job, lastRun: priceService.getPrices().lastSync }
+    : { ...job, lastRun: status.lastSync, feedStatus: status.feeds });
   res.json({ jobs, history: db.getCronHistory() });
 });
 
 app.post('/api/admin/cron-jobs/:id/run', requireAdmin, async (req, res) => {
   const jobId = req.params.id;
+  if (jobId === 'sync-prices') {
+    try {
+      const r = await runPriceSync();
+      db.addLog(req.user.id, req.user.name, 'Manual cron run: sync-prices', `${r.count} prices synced`);
+      return res.json({ ok: true, count: r.count, lastSync: r.lastSync });
+    } catch (err) {
+      recordCronRun(jobId, 'error', err.message);
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  }
   if (jobId !== 'sync-feeds') return res.status(404).json({ error: 'Unknown job' });
   try {
     const result = await syncAllFeeds();
@@ -427,6 +446,7 @@ app.post('/api/admin/cron-jobs/:id/run', requireAdmin, async (req, res) => {
   console.log('Config seeded from .env');
 
   await syncAllFeeds();
+  try { await runPriceSync(); } catch (err) { console.warn('Price sync failed:', err.message); }
 
   // HTTPS server
   https.createServer(tlsOptions, app).listen(HTTPS_PORT, () => {

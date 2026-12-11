@@ -49,6 +49,7 @@ Module._load = function (request, parent, isMain) {
 };
 
 const { syncAllFeeds, getEvents, getStatus, getFeeds } = require('../src/calendarService');
+const priceService = require('../src/priceService');
 
 const DOCS     = path.join(__dirname, '..', 'docs');
 const DATA_DIR = path.join(DOCS, 'data');
@@ -85,6 +86,16 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(path.join(DATA_DIR, 'feeds.json'),  JSON.stringify(feeds,  null, 2));
   fs.writeFileSync(path.join(DATA_DIR, 'config.json'), JSON.stringify(publicConfig, null, 2));
   fs.writeFileSync(path.join(DATA_DIR, 'timezones.json'), JSON.stringify(tzList));
+
+  // Nightly prices from the official website (keep the previous file if the fetch fails)
+  try {
+    const src = realDb.getConfig('PRICE_SOURCE_URL') || realDb.getConfig('LINK_OFFICIAL') || undefined;
+    const r = await priceService.syncPrices(src);
+    fs.writeFileSync(path.join(DATA_DIR, 'prices.json'), JSON.stringify(priceService.getPrices()));
+    console.log(`✓ Wrote ${r.count} nightly prices (${r.from} → ${r.to})`);
+  } catch (err) {
+    console.warn('⚠ Price sync failed, keeping previous prices.json:', err.message);
+  }
   console.log(`✓ Wrote ${events.length} events + config + ${tzList.length} timezones to docs/data/`);
 
   // ── 3. Copy public assets ────────────────────────────────────────────────

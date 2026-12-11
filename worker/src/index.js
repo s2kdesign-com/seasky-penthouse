@@ -6,6 +6,7 @@
 import * as db from './db.js';
 import * as auth from './auth.js';
 import { syncAllFeeds, getEvents, getStatus, generateICS, getFeeds, saveFeeds } from './ics.js';
+import { syncPrices, getPrices } from './prices.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -80,6 +81,16 @@ async function handleRequest(request, env) {
   if (path === '/api/events' && method === 'GET') {
     const events = await getEvents(env.DB);
     return json(events);
+  }
+
+  if (path === '/api/prices' && method === 'GET') {
+    let data = await getPrices(env.DB);
+    // First request after deploy: table is empty — populate it once inline
+    if (Object.keys(data.prices).length === 0) {
+      try { await syncPrices(env.DB); data = await getPrices(env.DB); }
+      catch (err) { console.error('Initial price sync failed:', err.message); }
+    }
+    return json(data, 200, { 'Cache-Control': 'public, max-age=300' });
   }
 
   if (path === '/api/status' && method === 'GET') {
@@ -206,6 +217,7 @@ async function handleRequest(request, env) {
     const user = await requireAdmin(request, env);
     if (!user) return forbidden();
     const result = await syncAllFeeds(env.DB);
+    try { await syncPrices(env.DB); } catch (err) { console.error('Price sync failed:', err.message); }
     await db.addLog(env.DB, user.id, user.name, 'Manual calendar sync',
       `${result.totalEvents} events loaded`);
     return json({ ok: true, lastSync: result.lastSync, totalEvents: result.totalEvents });
@@ -226,6 +238,13 @@ async function handleRequest(request, env) {
         lastRun: status.lastSync,
         feedStatus: status.feeds,
       },
+      {
+        id: 'sync-prices',
+        name: 'Sync Nightly Prices',
+        schedule: '0 * * * *',
+        description: 'Reads nightly prices from the official website availability calendar',
+        lastRun: (await getPrices(env.DB)).lastSync,
+      },
     ];
     const history = await db.getCronHistory(env.DB);
     return json({ jobs, history });
@@ -235,6 +254,17 @@ async function handleRequest(request, env) {
     const user = await requireAdmin(request, env);
     if (!user) return forbidden();
     const jobId = path.match(/^\/api\/admin\/cron-jobs\/([^/]+)\/run$/)[1];
+    if (jobId === 'sync-prices') {
+      try {
+        const r = await syncPrices(env.DB);
+        await db.addCronRun(env.DB, jobId, 'success', `${r.count} prices synced (${r.from} → ${r.to})`);
+        await db.addLog(env.DB, user.id, user.name, 'Manual cron run: sync-prices', `${r.count} prices synced`);
+        return json({ ok: true, count: r.count, lastSync: r.lastSync });
+      } catch (err) {
+        await db.addCronRun(env.DB, jobId, 'error', err.message);
+        return json({ ok: false, error: err.message }, 500);
+      }
+    }
     if (jobId !== 'sync-feeds') return json({ error: 'Unknown job' }, 404);
     try {
       const result = await syncAllFeeds(env.DB);
@@ -432,6 +462,13 @@ export default {
     } catch (err) {
       console.error('Scheduled sync error:', err.stack || err.message);
       try { await db.addCronRun(env.DB, 'sync-feeds', 'error', err.message); } catch(e) {}
+    }
+    try {
+      const r = await syncPrices(env.DB);
+      await db.addCronRun(env.DB, 'sync-prices', 'success', `${r.count} prices synced (${r.from} → ${r.to})`);
+    } catch (err) {
+      console.error('Scheduled price sync error:', err.stack || err.message);
+      try { await db.addCronRun(env.DB, 'sync-prices', 'error', err.message); } catch(e) {}
     }
   },
 };

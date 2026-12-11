@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.8.4",
+    "date": "2026-12-11",
+    "changes": [
+      "Smoobu credentials are trimmed of stray spaces/newlines; safe diagnostics on 401"
+    ]
+  },
+  {
     "version": "1.8.3",
     "date": "2026-12-11",
     "changes": [

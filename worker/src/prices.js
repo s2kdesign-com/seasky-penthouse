@@ -67,9 +67,33 @@ async function smoobuGet(creds, path, params = {}) {
   const res = await fetch(`${SMOOBU_BASE}${path}${query ? '?' + query : ''}`, { headers });
   if (!res.ok) {
     const body = (await res.text()).replace(/\s+/g, ' ').slice(0, 200);
-    throw new Error(`Smoobu ${path} HTTP ${res.status}${body ? ': ' + body : ''}`);
+    const hint = res.status === 401 ? ` — ${credHint(creds)}` : '';
+    throw new Error(`Smoobu ${path} HTTP ${res.status}${body ? ': ' + body : ''}${hint}`);
   }
   return res.json();
+}
+
+/** Safe fingerprint for debugging 401s — never reveals the secret or full key */
+function credHint(c) {
+  const k = c.apiKey || '', d = c._diag || {};
+  return `key …${k.slice(-4)} (${k.length} chars, ${/^usr_live_/.test(k) ? 'usr_live_ prefix' : 'unexpected prefix'}), `
+    + `secret ${(c.apiSecret || '').length} chars, auth=${c.apiSecret ? 'HMAC' : 'legacy'}`
+    + (d.trimmed ? `, whitespace was trimmed from: ${d.trimmed}` : '')
+    + `, worker clock ${new Date().toISOString()}`;
+}
+
+/** Trim pasted credentials (a stray space/newline breaks the HMAC signature) */
+export function cleanCreds(raw) {
+  const trimmed = [];
+  const clean = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const s = v == null ? '' : String(v);
+    const t = s.replace(/^[\s"']+|[\s"']+$/g, '');
+    if (t !== s) trimmed.push(k);
+    clean[k] = t;
+  }
+  clean._diag = { trimmed: trimmed.join(', ') };
+  return clean;
 }
 
 // ─── Core sync (runtime-independent) ─────────────────────────────────────────
@@ -78,8 +102,9 @@ function isoDate(d) { return d.toISOString().slice(0, 10); }
 function addDays(d, n) { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x; }
 
 /** → { apartmentId, currency, rates: [{ date, price, minStay, available }] } */
-export async function fetchSmoobuRates(creds) {
-  if (!creds?.apiKey) throw new Error('Smoobu API credentials not configured (SMOOBU_API_KEY / SMOOBU_API_SECRET)');
+export async function fetchSmoobuRates(rawCreds) {
+  const creds = cleanCreds(rawCreds || {});
+  if (!creds.apiKey) throw new Error('Smoobu API credentials not configured (SMOOBU_API_KEY / SMOOBU_API_SECRET)');
 
   let apartmentId = creds.apartmentId;
   if (!apartmentId) {

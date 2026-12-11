@@ -64,11 +64,13 @@ CREATE TABLE IF NOT EXISTS sync_status (
   event_count INTEGER DEFAULT 0
 );
 
--- Nightly prices scraped hourly from the official website calendar (worker/src/prices.js)
+-- Nightly prices + minimum stay synced hourly from the Smoobu API (worker/src/prices.js)
 CREATE TABLE IF NOT EXISTS daily_prices (
   date        TEXT PRIMARY KEY,           -- YYYY-MM-DD (the night of this date)
-  price       REAL NOT NULL,
+  price       REAL,                       -- null = no price set in Smoobu
   currency    TEXT NOT NULL DEFAULT 'EUR',
-  source      TEXT NOT NULL DEFAULT 'official',
+  source      TEXT NOT NULL DEFAULT 'smoobu',
+  min_stay    INTEGER,
+  available   INTEGER,
   updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );

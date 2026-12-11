@@ -1,96 +1,201 @@
 /**
- * Nightly prices — scraped from the official website's availability calendar.
+ * Nightly prices — read from the Smoobu API. Smoobu is the channel manager and
+ * the source of truth for rates (it pushes them to Booking.com, Airbnb, HomeToGo).
  *
- * seasky-apartments.com (WordPress + WPRentals theme) renders ~12 months of
- * nightly prices into its homepage HTML:
+ *   GET https://login.smoobu.com/api/rates?apartments[]=ID&start_date=…&end_date=…
+ *   → { data: { "<ID>": { "2027-05-06": { price: 1000, min_length_of_stay: 2, available: 1 } } } }
  *
- *   <td class="calendar-free" data-curent-date="1796083200">1
- *     <div class="wprentals_front_calendar_price" 1796083200/0/2>180 €</div></td>
+ * Credentials (never committed):
+ *   SMOOBU_API_KEY      — required
+ *   SMOOBU_API_SECRET   — required for HMAC auth (Smoobu's legacy `Api-Key`
+ *                         header was sunset on 2026-10-31)
+ *   SMOOBU_APARTMENT_ID — optional; auto-detected from /api/apartments
+ * Worker: Cloudflare Worker secrets (env), falling back to private D1 config keys.
+ * Node (local server / static export): process.env.
  *
- * `data-curent-date` (sic) is a Unix timestamp (seconds) at UTC midnight of
- * the night's date. The price text is "<amount> <currency symbol>".
- * The website is the source of truth for direct-booking prices, so we sync
- * it hourly together with the iCal feeds and store it in D1.
+ * Uses only Web Crypto + fetch, so the same module runs in Workers and Node 20+.
  */
 
-export const DEFAULT_PRICE_SOURCE = 'https://seasky-apartments.com/';
+export const SMOOBU_BASE = 'https://login.smoobu.com';
+const SYNC_DAYS_BACK  = 7;
+const SYNC_DAYS_AHEAD = 548;   // ~18 months
+const CHUNK_DAYS      = 90;
 
-const CURRENCY_SYMBOLS = { '€': 'EUR', '$': 'USD', '£': 'GBP', 'лв': 'BGN', 'лв.': 'BGN' };
+// ─── Smoobu client (HMAC-SHA256 request signing) ─────────────────────────────
 
-/**
- * Parse WPRentals calendar HTML → [{ date: 'YYYY-MM-DD', price: Number, currency: 'EUR' }]
- * Exported separately so it can be unit-tested and reused by the Node server.
- */
-export function parsePriceHtml(html) {
-  const out = new Map();
-  const re = /data-curent-date="(\d+)"[^>]*>[\s\S]{0,40}?<div class="wprentals_front_calendar_price"[^>]*>([^<]*)</g;
-  let m;
-  while ((m = re.exec(html))) {
-    const ts = parseInt(m[1], 10);
-    const text = m[2].replace(/&nbsp;|\s+/g, ' ').trim();
-    const num = text.match(/(\d[\d.,\s]*)/);
-    if (!ts || !num) continue;
-    const price = parseFloat(num[1].replace(/[\s,]/g, ''));
-    if (!isFinite(price) || price <= 0) continue;
-    const sym = text.replace(num[1], '').trim();
-    const date = new Date(ts * 1000).toISOString().slice(0, 10);
-    out.set(date, { date, price, currency: CURRENCY_SYMBOLS[sym] || sym || 'EUR' });
+const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+
+function rfc3986(str) {
+  return encodeURIComponent(str).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/** Query string with keys sorted alphabetically and RFC 3986 encoding — the
+ *  same string is signed and sent, so the two can never disagree. */
+export function canonicalQuery(params) {
+  return Object.keys(params).sort()
+    .flatMap(k => [].concat(params[k]).map(v => `${rfc3986(k)}=${rfc3986(String(v))}`))
+    .join('&');
+}
+
+function base64(buf) {
+  let s = '';
+  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+/** Canonical string: METHOD \n path \n query \n timestamp \n nonce \n sha256(body) \n apiKey */
+export async function signRequest({ method, path, query, apiKey, apiSecret, timestamp, nonce }) {
+  const canonical = [method, path, query, timestamp, nonce, EMPTY_SHA256, apiKey].join('\n');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(apiSecret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return base64(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(canonical)));
+}
+
+async function smoobuGet(creds, path, params = {}) {
+  const query = canonicalQuery(params);
+  const headers = { 'Accept': 'application/json', 'Cache-Control': 'no-cache' };
+  if (creds.apiSecret) {
+    const timestamp = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const nonce = crypto.randomUUID();
+    headers['X-API-Key']   = creds.apiKey;
+    headers['X-Timestamp'] = timestamp;
+    headers['X-Nonce']     = nonce;
+    headers['X-Signature'] = await signRequest({ method: 'GET', path, query, apiKey: creds.apiKey, apiSecret: creds.apiSecret, timestamp, nonce });
+  } else {
+    headers['Api-Key'] = creds.apiKey;   // legacy auth (Smoobu may reject it after 2026-10-31)
   }
-  return [...out.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const res = await fetch(`${SMOOBU_BASE}${path}${query ? '?' + query : ''}`, { headers });
+  if (!res.ok) {
+    const body = (await res.text()).replace(/\s+/g, ' ').slice(0, 200);
+    throw new Error(`Smoobu ${path} HTTP ${res.status}${body ? ': ' + body : ''}`);
+  }
+  return res.json();
+}
+
+// ─── Core sync (runtime-independent) ─────────────────────────────────────────
+
+function isoDate(d) { return d.toISOString().slice(0, 10); }
+function addDays(d, n) { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x; }
+
+/** → { apartmentId, currency, rates: [{ date, price, minStay, available }] } */
+export async function fetchSmoobuRates(creds) {
+  if (!creds?.apiKey) throw new Error('Smoobu API credentials not configured (SMOOBU_API_KEY / SMOOBU_API_SECRET)');
+
+  let apartmentId = creds.apartmentId;
+  if (!apartmentId) {
+    const list = (await smoobuGet(creds, '/api/apartments')).apartments || [];
+    if (!list.length) throw new Error('Smoobu account has no apartments');
+    apartmentId = (list.find(a => /sea\s*sky/i.test(a.name)) || list[0]).id;
+  }
+  apartmentId = String(apartmentId);
+
+  let currency = 'EUR';
+  try {
+    const detail = await smoobuGet(creds, `/api/apartments/${apartmentId}`);
+    if (detail?.currency) currency = detail.currency;
+  } catch (_) { /* currency is cosmetic — keep EUR */ }
+
+  const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  const rates = [];
+  for (let from = -SYNC_DAYS_BACK; from < SYNC_DAYS_AHEAD; from += CHUNK_DAYS) {
+    const json = await smoobuGet(creds, '/api/rates', {
+      'apartments[]': apartmentId,
+      start_date: isoDate(addDays(today, from)),
+      end_date:   isoDate(addDays(today, Math.min(from + CHUNK_DAYS - 1, SYNC_DAYS_AHEAD))),
+    });
+    for (const [date, r] of Object.entries(json?.data?.[apartmentId] || {})) {
+      rates.push({
+        date,
+        price:     r?.price == null ? null : Number(r.price),
+        minStay:   r?.min_length_of_stay == null ? null : Number(r.min_length_of_stay),
+        available: r?.available == null ? null : Number(r.available),
+      });
+    }
+  }
+  if (!rates.length) throw new Error(`Smoobu returned no rates for apartment ${apartmentId}`);
+  rates.sort((a, b) => a.date.localeCompare(b.date));
+  return { apartmentId, currency, rates };
+}
+
+/** Public JSON shape used by the frontend */
+export function toPublicPrices(rates, currency, lastSync) {
+  const prices = {}, minStay = {};
+  for (const r of rates) {
+    if (r.price != null) prices[r.date] = r.price;
+    if (r.minStay != null && r.minStay > 1) minStay[r.date] = r.minStay;
+  }
+  return { source: 'smoobu', currency, lastSync, prices, minStay };
+}
+
+// ─── Worker (D1) layer ───────────────────────────────────────────────────────
+
+async function configValue(d1, key) {
+  const row = await d1.prepare('SELECT value FROM config WHERE key = ?').bind(key).first();
+  return row?.value || null;
+}
+
+export async function getWorkerCreds(env) {
+  const pick = async k => env?.[k] || await configValue(env.DB, k);
+  return {
+    apiKey:      await pick('SMOOBU_API_KEY'),
+    apiSecret:   await pick('SMOOBU_API_SECRET'),
+    apartmentId: await pick('SMOOBU_APARTMENT_ID'),
+  };
 }
 
 export async function ensurePriceSchema(d1) {
+  // v1.8.0 created this table for website-scraped prices (price NOT NULL, no
+  // min_stay). That data was wrong, so drop the old shape and start clean.
+  const cols = (await d1.prepare('PRAGMA table_info(daily_prices)').all()).results.map(c => c.name);
+  if (cols.length && !cols.includes('min_stay')) await d1.prepare('DROP TABLE daily_prices').run();
   await d1.prepare(`CREATE TABLE IF NOT EXISTS daily_prices (
     date        TEXT PRIMARY KEY,
-    price       REAL NOT NULL,
+    price       REAL,
     currency    TEXT NOT NULL DEFAULT 'EUR',
-    source      TEXT NOT NULL DEFAULT 'official',
+    source      TEXT NOT NULL DEFAULT 'smoobu',
+    min_stay    INTEGER,
+    available   INTEGER,
     updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
   )`).run();
 }
 
-async function getSourceUrl(d1) {
-  const row = await d1.prepare(`SELECT value FROM config WHERE key = 'PRICE_SOURCE_URL'`).first();
-  if (row?.value) return row.value;
-  const official = await d1.prepare(`SELECT value FROM config WHERE key = 'LINK_OFFICIAL'`).first();
-  return official?.value || DEFAULT_PRICE_SOURCE;
+async function setInternal(d1, key, value) {
+  await d1.prepare(`INSERT INTO config (key, value, is_public, updated_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).bind(key, value).run();
 }
 
-/** Fetch the official site, parse prices and upsert them into D1. */
-export async function syncPrices(d1) {
+/** Pull rates from Smoobu and replace the stored prices. */
+export async function syncPrices(env) {
+  const d1 = env.DB;
   await ensurePriceSchema(d1);
-  const url = await getSourceUrl(d1);
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'SeaSkyDashboard/1.0 price-sync', 'Accept': 'text/html' },
-    cf: { cacheTtl: 0 },
-  });
-  if (!res.ok) throw new Error(`Price source HTTP ${res.status}`);
-  const prices = parsePriceHtml(await res.text());
-  if (prices.length === 0) throw new Error('No prices found on price source page');
+  await setInternal(d1, '_LAST_PRICE_SYNC_ATTEMPT', new Date().toISOString());
+  const { apartmentId, currency, rates } = await fetchSmoobuRates(await getWorkerCreds(env));
 
-  const stmt = d1.prepare(`INSERT INTO daily_prices (date, price, currency, source, updated_at)
-    VALUES (?, ?, ?, 'official', CURRENT_TIMESTAMP)
-    ON CONFLICT(date) DO UPDATE SET price = excluded.price, currency = excluded.currency,
-      source = excluded.source, updated_at = CURRENT_TIMESTAMP`);
-  await d1.batch(prices.map(p => stmt.bind(p.date, p.price, p.currency)));
-  // Drop history older than ~13 months to keep the table small
-  await d1.prepare(`DELETE FROM daily_prices WHERE date < date('now', '-400 days')`).run();
+  const stmt = d1.prepare(`INSERT INTO daily_prices (date, price, currency, source, min_stay, available, updated_at)
+    VALUES (?, ?, ?, 'smoobu', ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(date) DO UPDATE SET price = excluded.price, currency = excluded.currency, source = excluded.source,
+      min_stay = excluded.min_stay, available = excluded.available, updated_at = CURRENT_TIMESTAMP`);
+  await d1.batch([
+    d1.prepare(`DELETE FROM daily_prices WHERE source != 'smoobu' OR date < date('now', '-60 days')`),
+    ...rates.map(r => stmt.bind(r.date, r.price, currency, r.minStay, r.available)),
+  ]);
 
   const lastSync = new Date().toISOString();
-  await d1.prepare(`INSERT INTO config (key, value, is_public, updated_at) VALUES ('_LAST_PRICE_SYNC', ?, 0, CURRENT_TIMESTAMP)
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).bind(lastSync).run();
-
-  return { count: prices.length, from: prices[0].date, to: prices[prices.length - 1].date, lastSync };
+  await setInternal(d1, '_LAST_PRICE_SYNC', lastSync);
+  return { count: rates.length, from: rates[0].date, to: rates[rates.length - 1].date, apartmentId, currency, lastSync };
 }
 
-/** Public shape: { currency, lastSync, prices: { 'YYYY-MM-DD': 180, ... } } */
 export async function getPrices(d1) {
   await ensurePriceSchema(d1);
   const { results } = await d1.prepare(
-    `SELECT date, price, currency FROM daily_prices WHERE date >= date('now', '-60 days') ORDER BY date`
+    `SELECT date, price, currency, min_stay AS minStay FROM daily_prices
+     WHERE source = 'smoobu' AND date >= date('now', '-60 days') ORDER BY date`
   ).all();
-  const last = await d1.prepare(`SELECT value FROM config WHERE key = '_LAST_PRICE_SYNC'`).first();
-  const prices = {};
-  for (const r of results) prices[r.date] = r.price;
-  return { currency: results[0]?.currency || 'EUR', lastSync: last?.value || null, prices };
+  return toPublicPrices(results, results[0]?.currency || 'EUR', await configValue(d1, '_LAST_PRICE_SYNC'));
+}
+
+/** Throttle on-demand syncs so bad credentials don't hammer the Smoobu API */
+export async function canAttemptSync(d1, minMinutes = 15) {
+  const last = await configValue(d1, '_LAST_PRICE_SYNC_ATTEMPT');
+  return !last || Date.now() - Date.parse(last) > minMinutes * 60000;
 }

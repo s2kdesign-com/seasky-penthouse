@@ -61,7 +61,9 @@ const TRANSLATIONS = {
     'modal.nights':          'Nights',
     'price.perNight':        'per night',
     'price.total':           'Estimated total',
-    'price.fromSite':        'Prices from the official website',
+    'price.fromSite':        'Current rates',
+    'price.minStay':         'Minimum stay',
+    'price.minStayWarn':     'Minimum stay for this check-in date is {n} nights',
     'price.partial':         'Price not available for some nights',
     'inquiry.overlap':       'Some selected nights are already booked',
     'inquiry.pickCheckout':  'Now click your check-out date',
@@ -284,7 +286,9 @@ const TRANSLATIONS = {
     'modal.nights':          'Нощувки',
     'price.perNight':        'на нощувка',
     'price.total':           'Ориентировъчна обща цена',
-    'price.fromSite':        'Цени от официалния сайт',
+    'price.fromSite':        'Актуални цени',
+    'price.minStay':         'Минимален престой',
+    'price.minStayWarn':     'Минималният престой за тази дата на настаняване е {n} нощувки',
     'price.partial':         'Няма цена за някои от нощувките',
     'inquiry.overlap':       'Някои от избраните нощувки вече са заети',
     'inquiry.pickCheckout':  'Сега изберете дата на напускане',
@@ -585,7 +589,7 @@ function todayStr() {
 
 // ─── Nightly prices ──────────────────────────────────────────────────────────
 
-let priceData = { currency: 'EUR', lastSync: null, prices: {} };
+let priceData = { currency: 'EUR', lastSync: null, prices: {}, minStay: {} };
 
 function fmtPrice(amount, { compact = false } = {}) {
   if (amount == null || !isFinite(amount)) return '';
@@ -956,7 +960,8 @@ function refreshCellStyles() {
         (cell.querySelector('.fc-daygrid-day-top') || cell.querySelector('.fc-daygrid-day-frame') || cell).appendChild(badge);
       }
       badge.textContent = fmtPrice(price, { compact: true });
-      badge.title = `${fmtPrice(price)} ${t('price.perNight')}`;
+      const minN = priceData.minStay?.[dateStr];
+      badge.title = `${fmtPrice(price)} ${t('price.perNight')}` + (minN ? ` · ${t('price.minStay')}: ${minN} ${t('modal.nights').toLowerCase()}` : '');
     } else if (badge) {
       badge.remove();
     }
@@ -1214,6 +1219,11 @@ function renderInquiryPrice(checkIn, checkOut) {
         <div class="inquiry-price-sub">≈ ${escHtml(fmtPrice(Math.round(avg)))} ${escHtml(t('price.perNight'))} · ${escHtml(t('price.fromSite'))}</div>`;
       if (missing) html += `<div class="inquiry-price-sub warn">${escHtml(t('price.partial'))}</div>`;
     }
+  }
+  const minN = priceData.minStay?.[checkIn.slice(0, 10)];
+  const nightsSel = nightCount(checkIn, checkOut) || 0;
+  if (minN && nightsSel < minN) {
+    html += `<div class="inquiry-price-sub warn">⚠ ${escHtml(t('price.minStayWarn').replace('{n}', minN))}</div>`;
   }
   if (bookedNightsIn(checkIn, checkOut).length) {
     html += `<div class="inquiry-price-sub err">⚠ ${escHtml(t('inquiry.overlap'))}</div>`;

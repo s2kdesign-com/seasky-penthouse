@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.8.1",
+    "date": "2026-12-11",
+    "changes": [
+      "Calendar prices now come from Smoobu (the channel manager) instead of the website",
+      "Shows the minimum stay and warns in the booking form when a stay is too short"
+    ]
+  },
+  {
     "version": "1.8.0",
     "date": "2026-12-11",
     "changes": [

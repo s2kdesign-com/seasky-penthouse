@@ -87,14 +87,21 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(path.join(DATA_DIR, 'config.json'), JSON.stringify(publicConfig, null, 2));
   fs.writeFileSync(path.join(DATA_DIR, 'timezones.json'), JSON.stringify(tzList));
 
-  // Nightly prices from the official website (keep the previous file if the fetch fails)
+  // Nightly prices from Smoobu (needs SMOOBU_API_KEY / SMOOBU_API_SECRET).
+  // Without credentials, publish no prices rather than stale or wrong ones;
+  // on a transient API error, keep the previous file.
+  const pricesFile = path.join(DATA_DIR, 'prices.json');
   try {
-    const src = realDb.getConfig('PRICE_SOURCE_URL') || realDb.getConfig('LINK_OFFICIAL') || undefined;
-    const r = await priceService.syncPrices(src);
-    fs.writeFileSync(path.join(DATA_DIR, 'prices.json'), JSON.stringify(priceService.getPrices()));
-    console.log(`✓ Wrote ${r.count} nightly prices (${r.from} → ${r.to})`);
+    if (!priceService.hasCreds()) {
+      fs.writeFileSync(pricesFile, JSON.stringify(priceService.getPrices()));
+      console.log('ℹ Smoobu credentials not set — wrote empty prices.json');
+    } else {
+      const r = await priceService.syncPrices();
+      fs.writeFileSync(pricesFile, JSON.stringify(priceService.getPrices()));
+      console.log(`✓ Wrote ${r.count} nightly prices from Smoobu (${r.from} → ${r.to}, ${r.currency})`);
+    }
   } catch (err) {
-    console.warn('⚠ Price sync failed, keeping previous prices.json:', err.message);
+    console.warn('⚠ Smoobu price sync failed, keeping previous prices.json:', err.message);
   }
   console.log(`✓ Wrote ${events.length} events + config + ${tzList.length} timezones to docs/data/`);
 

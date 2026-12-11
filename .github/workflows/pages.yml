@@ -49,6 +49,10 @@ jobs:
           # ICS feeds are public URLs — no secrets needed for fetching.
           # Add any required env vars here if feeds become private.
           NODE_ENV: production
+          # Optional: nightly prices from Smoobu (repo Settings → Secrets → Actions)
+          SMOOBU_API_KEY: ${{ secrets.SMOOBU_API_KEY }}
+          SMOOBU_API_SECRET: ${{ secrets.SMOOBU_API_SECRET }}
+          SMOOBU_APARTMENT_ID: ${{ secrets.SMOOBU_APARTMENT_ID }}
         run: npm run export-static
 
       # ── Commit updated data back to repo (keeps history) ────────────────────

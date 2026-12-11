@@ -15,7 +15,6 @@ const { syncAllFeeds, getEvents, getStatus, getFeeds, setFeeds } = require('./ca
 const crypto = require('crypto');
 const db = require('./db');
 const priceService = require('./priceService');
-const priceSourceUrl = () => db.getConfig('PRICE_SOURCE_URL') || db.getConfig('LINK_OFFICIAL') || undefined;
 
 const app = express();
 
@@ -380,11 +379,11 @@ app.get('/:lang(en|bg)/:page?', (req, res) => {
 
 const cronJobs = [
   { id: 'sync-feeds', name: 'Sync iCal Feeds', schedule: '0 * * * *', description: 'Fetches latest bookings from Airbnb, Booking.com, and official website' },
-  { id: 'sync-prices', name: 'Sync Nightly Prices', schedule: '0 * * * *', description: 'Reads nightly prices from the official website availability calendar' },
+  { id: 'sync-prices', name: 'Sync Nightly Prices', schedule: '0 * * * *', description: 'Reads nightly prices and minimum stay from the Smoobu API' },
 ];
 
 async function runPriceSync() {
-  const r = await priceService.syncPrices(priceSourceUrl());
+  const r = await priceService.syncPrices();
   recordCronRun('sync-prices', 'success', `${r.count} prices synced (${r.from} → ${r.to})`);
   return r;
 }
@@ -446,7 +445,11 @@ app.post('/api/admin/cron-jobs/:id/run', requireAdmin, async (req, res) => {
   console.log('Config seeded from .env');
 
   await syncAllFeeds();
-  try { await runPriceSync(); } catch (err) { console.warn('Price sync failed:', err.message); }
+  if (priceService.hasCreds()) {
+    try { await runPriceSync(); } catch (err) { console.warn('Price sync failed:', err.message); }
+  } else {
+    console.log('Smoobu credentials not set (SMOOBU_API_KEY / SMOOBU_API_SECRET) — no prices');
+  }
 
   // HTTPS server
   https.createServer(tlsOptions, app).listen(HTTPS_PORT, () => {

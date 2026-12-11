@@ -136,6 +136,13 @@ async function configValue(d1, key) {
 
 export async function getWorkerCreds(env) {
   const pick = async k => env?.[k] || await configValue(env.DB, k);
+  const apiKey = await pick('SMOOBU_API_KEY');
+  if (!apiKey) {
+    // Help diagnose misnamed/misplaced secrets — names only, never values
+    const seen = Object.keys(env || {}).filter(k => /smoobu|api.?key|secret/i.test(k));
+    throw new Error('Smoobu API credentials not configured (SMOOBU_API_KEY / SMOOBU_API_SECRET). '
+      + `Worker runtime sees: ${seen.length ? seen.join(', ') : 'no Smoobu variables'}`);
+  }
   return {
     apiKey:      await pick('SMOOBU_API_KEY'),
     apiSecret:   await pick('SMOOBU_API_SECRET'),

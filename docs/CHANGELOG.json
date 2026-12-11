@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.8.3",
+    "date": "2026-12-11",
+    "changes": [
+      "Dashboard-added Worker variables survive git deploys; clearer Smoobu setup error"
+    ]
+  },
+  {
     "version": "1.8.2",
     "date": "2026-12-11",
     "changes": [

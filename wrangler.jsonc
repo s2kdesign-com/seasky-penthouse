@@ -20,6 +20,8 @@
 		"directory": "./src/public/",
 		"binding": "ASSETS"
 	},
+	// Keep variables added in the Cloudflare dashboard when deploying from git
+	"keep_vars": true,
 	"vars": {
 		"BASE_URL": "https://seasky-penthouse.coingardenworld.workers.dev"
 	}

@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.8.5",
+    "date": "2026-12-12",
+    "changes": [
+      "Nightly prices are now shown in the year view too"
+    ]
+  },
+  {
     "version": "1.8.4",
     "date": "2026-12-11",
     "changes": [

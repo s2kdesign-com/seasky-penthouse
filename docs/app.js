@@ -953,7 +953,9 @@ function refreshCellStyles() {
     const nightBooked = (bookings || []).some(b => !b.isCheckOut);
     const price = priceData.prices?.[dateStr];
     let badge = cell.querySelector('.day-price');
-    if (cellDate >= todayDate && !nightBooked && price != null) {
+    // In year view, adjacent-month filler cells are blank — don't price them twice
+    const filler = cell.classList.contains('fc-day-other') && cell.closest('.fc-multimonth');
+    if (cellDate >= todayDate && !nightBooked && price != null && !filler) {
       if (!badge) {
         badge = document.createElement('span');
         badge.className = 'day-price';

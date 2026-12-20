@@ -39,6 +39,19 @@
     "rawEnd": "2027-05-17T00:00:00.000Z"
   },
   {
+    "id": "airbnb_7f662ec65913-98ff981f6ec8a049514ccd91352f409e@airbnb.com",
+    "title": "Airbnb (Not available)",
+    "start": "2027-12-20T15:00",
+    "end": "2027-12-21T11:00",
+    "allDay": false,
+    "source": "airbnb",
+    "sourceName": "Airbnb",
+    "color": "#FF5A5F",
+    "description": "",
+    "rawStart": "2027-12-20T00:00:00.000Z",
+    "rawEnd": "2027-12-21T00:00:00.000Z"
+  },
+  {
     "id": "booking_492c842b21758b038a39bb3c326c0d21@booking.com",
     "title": "Booking (Not Available)",
     "start": "2026-12-20T15:00",
@@ -68,13 +81,13 @@
     "id": "booking_8c66759555bfce770739db80b7962fae@booking.com",
     "title": "Booking (Not Available)",
     "start": "2027-12-31T15:00",
-    "end": "2028-06-19T11:00",
+    "end": "2028-06-20T11:00",
     "allDay": false,
     "source": "booking",
     "sourceName": "Booking.com",
     "color": "#003580",
     "description": "",
     "rawStart": "2027-12-31T00:00:00.000Z",
-    "rawEnd": "2028-06-19T00:00:00.000Z"
+    "rawEnd": "2028-06-20T00:00:00.000Z"
   }
 ]

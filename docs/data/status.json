@@ -1,19 +1,19 @@
 {
-  "lastSync": "2026-12-30T21:54:56.670Z",
+  "lastSync": "2026-12-31T02:19:42.057Z",
   "feeds": [
     {
       "id": "airbnb",
       "name": "Airbnb",
       "status": "ok",
-      "lastChecked": "2026-12-30T21:54:56.670Z",
+      "lastChecked": "2026-12-31T02:19:42.057Z",
       "error": null,
-      "count": 2
+      "count": 3
     },
     {
       "id": "booking",
       "name": "Booking.com",
       "status": "ok",
-      "lastChecked": "2026-12-30T21:54:56.670Z",
+      "lastChecked": "2026-12-31T02:19:42.057Z",
       "error": null,
       "count": 2
     },
@@ -21,7 +21,7 @@
       "id": "official",
       "name": "Official Website",
       "status": "ok",
-      "lastChecked": "2026-12-30T21:54:56.670Z",
+      "lastChecked": "2026-12-31T02:19:42.057Z",
       "error": null,
       "count": 16
     }

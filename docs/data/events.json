@@ -26,33 +26,33 @@
     "rawEnd": "2027-05-17T00:00:00.000Z"
   },
   {
-    "id": "booking_04e282b6d5f8053b073029aad4cbe767@booking.com",
-    "title": "Booking (Not Available)",
-    "start": "2026-12-31T15:00",
-    "end": "2027-01-01T11:00",
+    "id": "airbnb_7f662ec65913-a536ad27fc0ac8fc36355b622e30a55a@airbnb.com",
+    "title": "Airbnb (Not available)",
+    "start": "2028-01-01T15:00",
+    "end": "2028-01-02T11:00",
     "allDay": false,
-    "source": "booking",
-    "sourceName": "Booking.com",
-    "color": "#003580",
+    "source": "airbnb",
+    "sourceName": "Airbnb",
+    "color": "#FF5A5F",
     "description": "",
-    "rawStart": "2026-12-31T00:00:00.000Z",
-    "rawEnd": "2027-01-01T00:00:00.000Z"
+    "rawStart": "2028-01-01T00:00:00.000Z",
+    "rawEnd": "2028-01-02T00:00:00.000Z"
   },
   {
     "id": "booking_8c66759555bfce770739db80b7962fae@booking.com",
     "title": "Booking (Not Available)",
     "start": "2027-12-31T15:00",
-    "end": "2028-06-30T11:00",
+    "end": "2028-07-01T11:00",
     "allDay": false,
     "source": "booking",
     "sourceName": "Booking.com",
     "color": "#003580",
     "description": "",
     "rawStart": "2027-12-31T00:00:00.000Z",
-    "rawEnd": "2028-06-30T00:00:00.000Z"
+    "rawEnd": "2028-07-01T00:00:00.000Z"
   },
   {
-    "id": "official_cd0e6c74893befa7069325daeb2df04f@seasky-apartments.com",
+    "id": "official_a4392b7ccbea605605bc56d9cfba812a@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41179",
     "start": "2026-08-31T15:00",
     "end": "2026-09-03T11:00",
@@ -65,7 +65,7 @@
     "rawEnd": "2026-09-03T00:00:00.000Z"
   },
   {
-    "id": "official_849d1ed9bfe000f865e77105748ffa68@seasky-apartments.com",
+    "id": "official_8c935b543e3606bc2d10afca33ea905c@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41174",
     "start": "2026-07-25T15:00",
     "end": "2026-07-31T11:00",
@@ -78,7 +78,7 @@
     "rawEnd": "2026-07-31T00:00:00.000Z"
   },
   {
-    "id": "official_19d4580c917a0c116955e593a803efef@seasky-apartments.com",
+    "id": "official_fe6740bed22e0f7d55978b6975b8f82b@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41165",
     "start": "2026-06-23T15:00",
     "end": "2026-06-27T11:00",
@@ -91,7 +91,7 @@
     "rawEnd": "2026-06-27T00:00:00.000Z"
   },
   {
-    "id": "official_58083aec1d882957c1688b0872aae689@seasky-apartments.com",
+    "id": "official_1f8411fd5ad707e464cf880d7a8a224d@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41156",
     "start": "2026-06-07T15:00",
     "end": "2026-06-14T11:00",
@@ -104,7 +104,7 @@
     "rawEnd": "2026-06-14T00:00:00.000Z"
   },
   {
-    "id": "official_d965ce58511cf97571439ae31b6a32c4@seasky-apartments.com",
+    "id": "official_5169a051573959e2a0c37346397165c7@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41153",
     "start": "2026-05-31T15:00",
     "end": "2026-06-07T11:00",
@@ -117,7 +117,7 @@
     "rawEnd": "2026-06-07T00:00:00.000Z"
   },
   {
-    "id": "official_0d14c33034d8d9c80d68260a73159827@seasky-apartments.com",
+    "id": "official_12324add4214e629342d86daee7dfb9c@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41150",
     "start": "2026-05-06T15:00",
     "end": "2026-05-10T11:00",
@@ -130,7 +130,7 @@
     "rawEnd": "2026-05-10T00:00:00.000Z"
   },
   {
-    "id": "official_f143bc7be003918024b2313ac4dc898b@seasky-apartments.com",
+    "id": "official_9b7c97d55bc361274920698bee2d70b5@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41148",
     "start": "2026-08-03T15:00",
     "end": "2026-08-07T11:00",
@@ -143,7 +143,7 @@
     "rawEnd": "2026-08-07T00:00:00.000Z"
   },
   {
-    "id": "official_88660a7fa4493df1404d7ba9093fce44@seasky-apartments.com",
+    "id": "official_2d510525b4c931ccd6558ba00c5117d6@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41146",
     "start": "2026-05-17T15:00",
     "end": "2026-05-21T11:00",
@@ -156,7 +156,7 @@
     "rawEnd": "2026-05-21T00:00:00.000Z"
   },
   {
-    "id": "official_b2d8ce511d370a8d7d6fd096d40b6b7a@seasky-apartments.com",
+    "id": "official_698f541cde0764af86dc2679662f3b6e@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41144",
     "start": "2026-05-01T15:00",
     "end": "2026-05-06T11:00",
@@ -169,7 +169,7 @@
     "rawEnd": "2026-05-06T00:00:00.000Z"
   },
   {
-    "id": "official_80bba8be4e1e4556c54c29074eab6e42@seasky-apartments.com",
+    "id": "official_c49ae0cc79c74c2f60418a309c47ef18@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41141",
     "start": "2026-04-19T15:00",
     "end": "2026-04-23T11:00",
@@ -182,7 +182,7 @@
     "rawEnd": "2026-04-23T00:00:00.000Z"
   },
   {
-    "id": "official_cdfa1db5953f6d29073068dc11b345d2@seasky-apartments.com",
+    "id": "official_ced8afb824516b1a98fe146cbbe8b92f@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41139",
     "start": "2026-04-17T15:00",
     "end": "2026-04-19T11:00",
@@ -195,7 +195,7 @@
     "rawEnd": "2026-04-19T00:00:00.000Z"
   },
   {
-    "id": "official_b5c8690ab9815c13b8388773975cc048@seasky-apartments.com",
+    "id": "official_2d79167fd6c4bb6a605a3553022eb791@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41136",
     "start": "2026-04-24T15:00",
     "end": "2026-04-26T11:00",
@@ -208,7 +208,7 @@
     "rawEnd": "2026-04-26T00:00:00.000Z"
   },
   {
-    "id": "official_26478ec59dacf045927523e0cde251a4@seasky-apartments.com",
+    "id": "official_ae5f85fe0cdf822e40ecd2bd4d93788c@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41134",
     "start": "2026-04-15T15:00",
     "end": "2026-04-16T11:00",
@@ -221,7 +221,7 @@
     "rawEnd": "2026-04-16T00:00:00.000Z"
   },
   {
-    "id": "official_704b51b605cb108ba243cb996477c39f@seasky-apartments.com",
+    "id": "official_6b31c459d62597043d7a428dcc54a595@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 41131",
     "start": "2026-03-29T15:00",
     "end": "2026-03-30T11:00",
@@ -234,7 +234,7 @@
     "rawEnd": "2026-03-30T00:00:00.000Z"
   },
   {
-    "id": "official_d120a12e4fba515163f552e0289dc033@seasky-apartments.com",
+    "id": "official_0476644183846067b3890084e148e204@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 40644",
     "start": "2025-01-05T15:00",
     "end": "2025-01-07T11:00",
@@ -247,7 +247,7 @@
     "rawEnd": "2025-01-07T00:00:00.000Z"
   },
   {
-    "id": "official_2e34f7e7581d23a9a256b4a60faafa72@seasky-apartments.com",
+    "id": "official_03935018744edf41183f86881dd8e510@seasky-apartments.com",
     "title": "https://seasky-apartments.com/ booking no 40638",
     "start": "2024-11-18T15:00",
     "end": "2025-01-05T11:00",
